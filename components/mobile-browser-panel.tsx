@@ -192,7 +192,7 @@ export function MobileBrowserPanel({
   const [streamStatus, setStreamStatus] = useState<
     "idle" | "connecting" | "live" | "ended"
   >("idle");
-  const [urlInput, setUrlInput] = useState("https://voiceofoc.org");
+  const [urlInput, setUrlInput] = useState("https://www.google.com");
   const [viewportPreset, setViewportPreset] = useState<"mobile" | "desktop">(
     "mobile",
   );
