@@ -405,10 +405,11 @@ export function MobileBrowserPanel({
   const handleOpenSession = async () => {
     setOpening(true);
     try {
+      const trimmedUrl = urlInput.trim();
       const opened = await rpc.call("open", {
         threadId,
-        hostId: selectedHostId || undefined,
-        url: urlInput.trim() || undefined,
+        ...(selectedHostId ? { hostId: selectedHostId } : {}),
+        ...(trimmedUrl ? { url: trimmedUrl } : {}),
         viewport: viewportPreset,
       });
       setSession(opened);
@@ -453,7 +454,7 @@ export function MobileBrowserPanel({
         threadId,
         sessionId: session.id,
         action,
-        url,
+        ...(url !== undefined ? { url } : {}),
       });
       if (res.url) setUrlInput(res.url);
     } catch (error) {
@@ -905,7 +906,7 @@ export function MobileBrowserPanel({
         point,
         element: pendingInspect?.element ?? null,
         hasDrawing: isDraw,
-        snapshotDataUrl,
+        ...(snapshotDataUrl !== undefined ? { snapshotDataUrl } : {}),
       });
 
       composer.insert(
@@ -1084,7 +1085,7 @@ export function MobileBrowserPanel({
                 className="flex-1"
                 onClick={() => setViewportPreset("desktop")}
               >
-                <Icon name="Monitor" className="mr-1.5 size-3.5" />
+                <Icon name="Laptop" className="mr-1.5 size-3.5" />
                 Desktop
               </Button>
             </div>
@@ -1137,7 +1138,7 @@ export function MobileBrowserPanel({
           disabled={busyAction}
           onClick={() => void handleNavigate("reload")}
         >
-          <Icon name="RotateCw" className="size-3.5" />
+          <Icon name="RotateCcw" className="size-3.5" />
         </Button>
 
         <form onSubmit={handleUrlSubmit} className="flex min-w-0 flex-1 gap-1">
@@ -1163,7 +1164,7 @@ export function MobileBrowserPanel({
           onClick={() => void handleToggleViewport()}
         >
           <Icon
-            name={viewportPreset === "mobile" ? "Smartphone" : "Monitor"}
+            name={viewportPreset === "mobile" ? "Smartphone" : "Laptop"}
             className="size-4"
           />
         </Button>
@@ -1192,7 +1193,7 @@ export function MobileBrowserPanel({
               setPendingInspect(null);
             }}
           >
-            <Icon name="MousePointerClick" className="mr-1 size-3.5" />
+            <Icon name="Globe" className="mr-1 size-3.5" />
             Control
           </Button>
           <Button
@@ -1215,7 +1216,7 @@ export function MobileBrowserPanel({
               setPendingInspect(null);
             }}
           >
-            <Icon name="Pencil" className="mr-1 size-3.5" />
+            <Icon name="Edit" className="mr-1 size-3.5" />
             Draw
           </Button>
         </div>
@@ -1558,7 +1559,7 @@ export function MobileBrowserPanel({
             disabled={busyAction}
             onClick={() => void handleKey("Backspace")}
           >
-            <Icon name="Delete" className="size-3.5" />
+            <Icon name="ArrowTurnBackward" className="size-3.5" />
           </Button>
           <Button
             type="button"
