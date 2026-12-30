@@ -248,6 +248,7 @@ export function MobileBrowserPanel({
     xRatio: 0.5,
     yRatio: 0.5,
   });
+  const rippleTimerRef = useRef<number | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const viewportBoxRef = useRef<HTMLDivElement | null>(null);
@@ -291,6 +292,9 @@ export function MobileBrowserPanel({
     return () => {
       if (wheelTimerRef.current !== null) {
         window.clearTimeout(wheelTimerRef.current);
+      }
+      if (rippleTimerRef.current !== null) {
+        window.clearTimeout(rippleTimerRef.current);
       }
     };
   }, []);
@@ -713,11 +717,18 @@ export function MobileBrowserPanel({
     if (!coords) return;
 
     if (mode === "control") {
+      if (rippleTimerRef.current !== null) {
+        window.clearTimeout(rippleTimerRef.current);
+      }
       setRipple({
         x: coords.xRatio * 100,
         y: coords.yRatio * 100,
         key: Date.now(),
       });
+      rippleTimerRef.current = window.setTimeout(() => {
+        rippleTimerRef.current = null;
+        setRipple(null);
+      }, 360);
       setBusyAction(true);
       try {
         await rpc.call("interact", {
@@ -1305,11 +1316,11 @@ export function MobileBrowserPanel({
               className="pointer-events-none block size-full object-contain"
             />
 
-            {/* Tap ripple feedback */}
+            {/* Tap ripple feedback (one-shot, auto-cleared after 360ms) */}
             {ripple ? (
               <span
                 key={ripple.key}
-                className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 size-6 rounded-full border-2 border-primary bg-primary/25 animate-ping"
+                className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 size-6 rounded-full border-2 border-primary bg-primary/25 animate-ping [animation-iteration-count:1] [animation-duration:360ms]"
                 style={{ left: `${ripple.x}%`, top: `${ripple.y}%` }}
               />
             ) : null}

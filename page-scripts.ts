@@ -58,13 +58,25 @@ return { url: p.url(), title: await p.title() };
 export function buildClickScript(xRatio: number, yRatio: number): string {
   return `
 const p = await browser.getPage("main");
-const vp = (typeof p.viewportSize === "function" ? p.viewportSize() : null)
+const isPlaywright = typeof p.setViewportSize === "function";
+const vp = (isPlaywright ? p.viewportSize() : null)
   || (typeof p.viewport === "function" ? p.viewport() : null)
   || (await p.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight })));
 const x = Math.max(0, Math.min(vp.width - 1, Math.round(${JSON.stringify(xRatio)} * vp.width)));
 const y = Math.max(0, Math.min(vp.height - 1, Math.round(${JSON.stringify(yRatio)} * vp.height)));
 await p.mouse.click(x, y);
-await new Promise((r) => setTimeout(r, 250));
+await p.evaluate(({ x, y }) => {
+  const el = document.elementFromPoint(x, y);
+  if (!el || !(el instanceof Element)) return;
+  const editable = el.matches('input, textarea, [contenteditable="true"], [contenteditable=""]')
+    ? el
+    : el.closest('input, textarea, [contenteditable="true"], [contenteditable=""]')
+      || el.querySelector('input:not([type="hidden"]), textarea, [contenteditable="true"]');
+  if (editable && editable instanceof HTMLElement) {
+    editable.focus();
+  }
+}, { x, y });
+await new Promise((r) => setTimeout(r, 200));
 return { ok: true, url: p.url(), title: await p.title() };
 `.trim();
 }
@@ -152,8 +164,44 @@ return { ok: true, url: p.url(), title: await p.title() };
 export function buildTypeScript(text: string, submit: boolean): string {
   return `
 const p = await browser.getPage("main");
-await p.keyboard.type(${JSON.stringify(text)});
-${submit ? 'await p.keyboard.press("Enter"); await new Promise((r) => setTimeout(r, 300));' : "await new Promise((r) => setTimeout(r, 100));"}
+const text = ${JSON.stringify(text)};
+await p.evaluate(() => {
+  const isEditable = (el) =>
+    el instanceof HTMLElement &&
+    (el.matches('input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="checkbox"]):not([type="radio"]), textarea') ||
+      el.isContentEditable);
+  if (isEditable(document.activeElement)) return;
+  const candidates = Array.from(
+    document.querySelectorAll(
+      'textarea[name="q"], input[name="q"], input[type="search"], input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="checkbox"]):not([type="radio"]), textarea, [contenteditable="true"]'
+    )
+  ).filter((el) => {
+    if (!(el instanceof HTMLElement)) return false;
+    const rect = el.getBoundingClientRect();
+    const cs = window.getComputedStyle(el);
+    return rect.width > 10 && rect.height > 10 && cs.visibility !== "hidden" && cs.display !== "none";
+  });
+  if (candidates[0] instanceof HTMLElement) {
+    candidates[0].focus();
+    candidates[0].click();
+  }
+});
+await p.keyboard.type(text, { delay: 12 });
+await p.evaluate((text) => {
+  const el = document.activeElement;
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+    if (!el.value.includes(text)) {
+      const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+      const next = (el.value || "") + text;
+      if (setter) setter.call(el, next);
+      else el.value = next;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  }
+}, text);
+${submit ? 'await p.keyboard.press("Enter"); await new Promise((r) => setTimeout(r, 450));' : "await new Promise((r) => setTimeout(r, 120));"}
 return { ok: true, url: p.url(), title: await p.title() };
 `.trim();
 }
