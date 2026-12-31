@@ -34,3 +34,15 @@ export class StagePointers {
     return result;
   }
 }
+
+// Lock the first deliberate movement so a diagonal drag cannot both pan
+// the preview and send a scroll to the remote page.
+export function controlDrag(
+  locked: "pan" | "scroll" | null,
+  zoom: number,
+  dx: number,
+  dy: number,
+) {
+  if (locked || Math.hypot(dx, dy) <= 14) return locked;
+  return zoom > 1 && Math.abs(dx) > Math.abs(dy) ? "pan" : "scroll";
+}

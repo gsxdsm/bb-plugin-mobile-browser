@@ -1,4 +1,4 @@
-import { StagePointers } from "@/lib/stage-pointers";
+import { controlDrag, StagePointers } from "@/lib/stage-pointers";
 import { LiveInput, removeLast } from "@/lib/live-input";
 import {
   useCallback,
@@ -243,7 +243,7 @@ export function MobileBrowserPanel({
     y: number;
     xRatio: number;
     yRatio: number;
-    time: number;
+    action: ReturnType<typeof controlDrag>;
     startPanX: number;
     startPanY: number;
   } | null>(null);
@@ -291,7 +291,8 @@ export function MobileBrowserPanel({
     (nextX: number, nextY: number, targetZoom: number) => {
       if (targetZoom <= 1.01) return { x: 0, y: 0 };
       const box = viewportBoxRef.current?.getBoundingClientRect();
-      const maxX = box ? (box.width * (targetZoom - 1)) / 2 + 40 : 400;
+      const width = stageRef.current?.offsetWidth;
+      const maxX = box && width ? Math.max(0, (width * targetZoom - box.width) / 2) : 400;
       const maxY = box ? (box.height * (targetZoom - 1)) / 2 + 40 : 400;
       return {
         x: Math.max(-maxX, Math.min(maxX, nextX)),
@@ -600,7 +601,7 @@ export function MobileBrowserPanel({
       y: e.clientY,
       xRatio: coords.xRatio,
       yRatio: coords.yRatio,
-      time: Date.now(),
+      action: null,
       startPanX: pan.x,
       startPanY: pan.y,
     };
@@ -648,6 +649,17 @@ export function MobileBrowserPanel({
       return;
     }
 
+    const start = dragStartRef.current;
+    if (mode === "control" && start) {
+      const dx = e.clientX - start.x;
+      const dy = e.clientY - start.y;
+      start.action = controlDrag(start.action, zoom, dx, dy);
+      if (start.action === "pan") {
+        setPan(clampPan(start.startPanX + dx, start.startPanY, zoom));
+      }
+      return;
+    }
+
     // When zoomed in during Pin mode, allow 1-finger drag to pan the zoomed view
     if (mode === "annotate" && zoom > 1.02 && dragStartRef.current) {
       const dx = e.clientX - dragStartRef.current.x;
@@ -687,8 +699,14 @@ export function MobileBrowserPanel({
     const dy = e.clientY - start.y;
     const dist = Math.hypot(dx, dy);
 
-    // Swipe-to-scroll in control mode (works both at 1x and while zoomed)
-    if (mode === "control" && dist > 14) {
+    // A short flick may deliver its first meaningful displacement on release.
+    const action = mode === "control" ? controlDrag(start.action, zoom, dx, dy) : null;
+    if (action === "pan") {
+      setPan(clampPan(start.startPanX + dx, start.startPanY, zoom));
+      return;
+    }
+    if (action === "scroll") {
+      if (dist <= 14) return;
       setBusyAction(true);
       try {
         const scaleFactor = Math.max(1, zoom);
@@ -696,7 +714,7 @@ export function MobileBrowserPanel({
           kind: "scroll",
           threadId,
           sessionId: session.id,
-          deltaX: Math.round((-dx * 1.8) / scaleFactor),
+          deltaX: zoom > 1 ? 0 : Math.round((-dx * 1.8) / scaleFactor),
           deltaY: Math.round((-dy * 2.2) / scaleFactor),
           xRatio: start.xRatio,
           yRatio: start.yRatio,
