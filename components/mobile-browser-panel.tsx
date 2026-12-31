@@ -1,3 +1,4 @@
+import { StagePointers } from "@/lib/stage-pointers";
 import { LiveInput, removeLast } from "@/lib/live-input";
 import {
   useCallback,
@@ -246,9 +247,7 @@ export function MobileBrowserPanel({
     startPanX: number;
     startPanY: number;
   } | null>(null);
-  const activePointersRef = useRef<Map<number, { x: number; y: number }>>(
-    new Map(),
-  );
+  const [pointers] = useState(() => new StagePointers());
   const pinchStartRef = useRef<{
     dist: number;
     midX: number;
@@ -257,7 +256,24 @@ export function MobileBrowserPanel({
     panX: number;
     panY: number;
   } | null>(null);
-  const pinchActiveRef = useRef(false);
+
+  const resetGesture = useCallback(() => {
+    pointers.reset();
+    pinchStartRef.current = null;
+    isDrawingRef.current = false;
+    dragStartRef.current = null;
+  }, [pointers]);
+
+  useEffect(() => {
+    window.addEventListener("blur", resetGesture);
+    document.addEventListener("visibilitychange", resetGesture);
+    return () => {
+      resetGesture();
+      window.removeEventListener("blur", resetGesture);
+      document.removeEventListener("visibilitychange", resetGesture);
+    };
+  }, [resetGesture, session?.id, mode, tabVisible, Boolean(frame)]);
+
   const wheelTimerRef = useRef<number | null>(null);
   const wheelDeltaRef = useRef<{ dx: number; dy: number; xRatio: number; yRatio: number }>({
     dx: 0,
@@ -286,9 +302,10 @@ export function MobileBrowserPanel({
   );
 
   const resetZoom = useCallback(() => {
+    resetGesture();
     setZoom(1);
     setPan({ x: 0, y: 0 });
-  }, []);
+  }, [resetGesture]);
 
   const stepZoom = useCallback(
     (delta: number) => {
@@ -535,6 +552,9 @@ export function MobileBrowserPanel({
     const coords = getNormalizedCoords(e);
     if (!coords) return;
 
+    if (e.isPrimary) resetGesture();
+    if (!pointers.down(e)) return;
+
     if (typeof e.currentTarget.setPointerCapture === "function") {
       try {
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -543,15 +563,12 @@ export function MobileBrowserPanel({
       }
     }
 
-    activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-
     // Two-finger pinch-to-zoom takes priority over single-finger control/draw/pin
-    if (activePointersRef.current.size === 2) {
-      const pts = Array.from(activePointersRef.current.values());
+    const pts = pointers.pair;
+    if (pts) {
       const dist = Math.max(1, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
       const midX = (pts[0].x + pts[1].x) / 2;
       const midY = (pts[0].y + pts[1].y) / 2;
-      pinchActiveRef.current = true;
       pinchStartRef.current = {
         dist,
         midX,
@@ -572,8 +589,6 @@ export function MobileBrowserPanel({
       return;
     }
 
-    if (pinchActiveRef.current) return;
-
     if (mode === "draw") {
       isDrawingRef.current = true;
       setStrokes((prev) => [...prev, [{ x: coords.xRatio, y: coords.yRatio }]]);
@@ -592,35 +607,13 @@ export function MobileBrowserPanel({
   };
 
   const handleStagePointerCancel = (e: ReactPointerEvent<HTMLDivElement>) => {
-    activePointersRef.current.delete(e.pointerId);
-    if (activePointersRef.current.size < 2) {
-      pinchStartRef.current = null;
-    }
-    if (activePointersRef.current.size === 0) {
-      pinchActiveRef.current = false;
-    }
-    isDrawingRef.current = false;
-    dragStartRef.current = null;
-    if (
-      typeof e.currentTarget.hasPointerCapture === "function" &&
-      e.currentTarget.hasPointerCapture(e.pointerId)
-    ) {
-      try {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      } catch {
-        // Ignore release errors
-      }
-    }
+    if (pointers.end(e.pointerId) !== "ignored") resetGesture();
   };
 
   const handleStagePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (activePointersRef.current.has(e.pointerId)) {
-      activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    }
-
-    // Active 2-finger pinch-to-zoom + pan
-    if (activePointersRef.current.size >= 2 && pinchStartRef.current) {
-      const pts = Array.from(activePointersRef.current.values());
+    if (!pointers.move(e)) return;
+    const pts = pointers.pair;
+    if (pts && pinchStartRef.current) {
       const dist = Math.max(1, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
       const midX = (pts[0].x + pts[1].x) / 2;
       const midY = (pts[0].y + pts[1].y) / 2;
@@ -641,8 +634,6 @@ export function MobileBrowserPanel({
       }
       return;
     }
-
-    if (pinchActiveRef.current) return;
 
     if (mode === "draw" && isDrawingRef.current) {
       const coords = getNormalizedCoords(e);
@@ -674,16 +665,10 @@ export function MobileBrowserPanel({
   };
 
   const handleStagePointerUp = async (e: ReactPointerEvent<HTMLDivElement>) => {
-    activePointersRef.current.delete(e.pointerId);
-    if (activePointersRef.current.size < 2) {
-      pinchStartRef.current = null;
-    }
-    if (pinchActiveRef.current) {
-      if (activePointersRef.current.size === 0) {
-        pinchActiveRef.current = false;
-      }
-      dragStartRef.current = null;
-      isDrawingRef.current = false;
+    const ended = pointers.end(e.pointerId);
+    if (ended === "ignored") return;
+    if (ended === "pinch") {
+      resetGesture();
       return;
     }
 
@@ -1314,6 +1299,7 @@ export function MobileBrowserPanel({
             onPointerMove={handleStagePointerMove}
             onPointerUp={(e) => void handleStagePointerUp(e)}
             onPointerCancel={handleStagePointerCancel}
+            onLostPointerCapture={handleStagePointerCancel}
             onWheel={handleStageWheel}
             className={cn(
               "relative select-none touch-none overflow-hidden rounded-lg border border-border bg-background shadow-sm transition-transform duration-75 will-change-transform",
