@@ -24,6 +24,7 @@ import {
 } from "./contracts";
 import {
   buildClickScript,
+  buildEditScript,
   buildInspectPointScript,
   buildKeyScript,
   buildNavigateScript,
@@ -339,6 +340,9 @@ export default function plugin(bb: BbPluginApi) {
             input.xRatio,
             input.yRatio,
           );
+          break;
+        case "edit":
+          script = buildEditScript(input.text, input.backspaces);
           break;
         case "type":
           script = buildTypeScript(input.text, input.submit);

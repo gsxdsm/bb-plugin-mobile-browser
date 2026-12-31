@@ -1,3 +1,4 @@
+import { LiveInput, removeLast } from "@/lib/live-input";
 import {
   useCallback,
   useEffect,
@@ -199,6 +200,22 @@ export function MobileBrowserPanel({
   const [mode, setMode] = useState<InteractionMode>("control");
   const [busyAction, setBusyAction] = useState(false);
   const [typeInput, setTypeInput] = useState("");
+  const composing = useRef(false);
+  const typingRef = useRef<HTMLInputElement>(null);
+  const [live] = useState(
+    () =>
+      new LiveInput((error) => {
+        setTypeInput("");
+        toast.error(error instanceof Error ? error.message : "Typing failed");
+      }),
+  );
+
+  useEffect(() => {
+    setTypeInput("");
+    composing.current = false;
+    return () => live.reset();
+  }, [live, threadId, session?.id]);
+
   const [ripple, setRipple] = useState<{
     x: number;
     y: number;
@@ -454,17 +471,16 @@ export function MobileBrowserPanel({
     setPendingInspect(null);
     setStrokes([]);
     try {
-      const res = await rpc.call("navigate", {
-        threadId,
-        sessionId: session.id,
-        action,
-        ...(url !== undefined ? { url } : {}),
+      setTypeInput("");
+      await live.enqueue(async () => {
+        const res = await rpc.call("navigate", {
+          threadId,
+          sessionId: session.id,
+          action,
+          ...(url !== undefined ? { url } : {}),
+        });
+        if (res.url) setUrlInput(res.url);
       });
-      if (res.url) setUrlInput(res.url);
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "Navigation failed",
-      );
     } finally {
       setBusyAction(false);
     }
@@ -731,15 +747,16 @@ export function MobileBrowserPanel({
       }, 360);
       setBusyAction(true);
       try {
-        await rpc.call("interact", {
-          kind: "click",
-          threadId,
-          sessionId: session.id,
-          xRatio: coords.xRatio,
-          yRatio: coords.yRatio,
+        setTypeInput("");
+        await live.enqueue(async () => {
+          await rpc.call("interact", {
+            kind: "click",
+            threadId,
+            sessionId: session.id,
+            xRatio: coords.xRatio,
+            yRatio: coords.yRatio,
+          });
         });
-      } catch (error) {
-        toast.error(error instanceof Error ? error.message : "Click failed");
       } finally {
         setBusyAction(false);
       }
@@ -812,45 +829,49 @@ export function MobileBrowserPanel({
     }
   };
 
-  const handleTypeSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!session || !typeInput) return;
-    const text = typeInput;
-    setTypeInput("");
-    setBusyAction(true);
-    try {
-      await rpc.call("interact", {
-        kind: "type",
+  const changeText = (value: string) => {
+    setTypeInput(value);
+    if (!session || composing.current) return;
+    live.change(value, (edit) =>
+      rpc.call("interact", {
+        kind: "edit",
         threadId,
         sessionId: session.id,
-        text,
-        submit: true,
-      });
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Type failed");
-    } finally {
-      setBusyAction(false);
-    }
+        ...edit,
+      }),
+    );
   };
 
-  const handleKey = async (
-    key: "Enter" | "Backspace" | "Escape" | "Tab" | "ArrowDown" | "ArrowUp",
-  ) => {
-    if (!session) return;
-    setBusyAction(true);
-    try {
-      await rpc.call("interact", {
+  const sendKey = (key: "Enter" | "Backspace") => {
+    if (!session || composing.current) return;
+    setTypeInput("");
+    void live.enqueue(() =>
+      rpc.call("interact", {
         kind: "key",
         threadId,
         sessionId: session.id,
         key,
-      });
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Key press failed");
-    } finally {
-      setBusyAction(false);
-    }
+      }),
+    );
   };
+
+  // Some software keyboards emit beforeinput without a Backspace keydown.
+  useEffect(() => {
+    const input = typingRef.current;
+    if (!input || !session) return;
+    const onDelete = (event: InputEvent) => {
+      if (
+        !input.value &&
+        event.inputType === "deleteContentBackward" &&
+        !event.isComposing
+      ) {
+        event.preventDefault();
+        sendKey("Backspace");
+      }
+    };
+    input.addEventListener("beforeinput", onDelete);
+    return () => input.removeEventListener("beforeinput", onDelete);
+  }, [mode, session, threadId, rpc, live, loadingStatus]);
 
   const handleScrollButton = async (deltaY: number) => {
     if (!session) return;
@@ -1542,13 +1563,35 @@ export function MobileBrowserPanel({
       {mode === "control" ? (
         <div className="flex items-center gap-1 border-t border-border bg-card px-2 py-1.5">
           <form
-            onSubmit={(e) => void handleTypeSubmit(e)}
+            onSubmit={(e) => {
+              e.preventDefault();
+              sendKey("Enter");
+            }}
             className="flex min-w-0 flex-1 items-center gap-1"
           >
             <Input
+              ref={typingRef}
               value={typeInput}
-              onChange={(e) => setTypeInput(e.target.value)}
-              placeholder="Type into focused field & press Go…"
+              maxLength={2000}
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              onCompositionStart={() => {
+                composing.current = true;
+              }}
+              onCompositionEnd={(e) => {
+                composing.current = false;
+                changeText(e.currentTarget.value);
+              }}
+              onChange={(e) => changeText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || composing.current) return;
+                if (e.key === "Backspace" && !e.currentTarget.value) {
+                  e.preventDefault();
+                  sendKey("Backspace");
+                }
+              }}
+              placeholder="Type directly into the page…"
               className="h-8 min-w-0 flex-1 text-xs"
             />
             <Button
@@ -1556,9 +1599,9 @@ export function MobileBrowserPanel({
               size="sm"
               variant="secondary"
               className="h-8 shrink-0 px-2.5 text-xs"
-              disabled={busyAction || !typeInput}
+              disabled={busyAction}
             >
-              Go
+              Enter
             </Button>
           </form>
           <Button
@@ -1568,7 +1611,12 @@ export function MobileBrowserPanel({
             className="size-8 shrink-0"
             aria-label="Backspace"
             disabled={busyAction}
-            onClick={() => void handleKey("Backspace")}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() =>
+              typeInput
+                ? changeText(removeLast(typeInput))
+                : sendKey("Backspace")
+            }
           >
             <Icon name="ArrowTurnBackward" className="size-3.5" />
           </Button>

@@ -161,6 +161,38 @@ return { ok: true, url: p.url(), title: await p.title() };
 `.trim();
 }
 
+export function buildEditScript(text: string, backspaces: number): string {
+  return `
+const p = await browser.getPage("main");
+const ready = await p.evaluate(() => {
+  const el = document.activeElement;
+  if (el instanceof HTMLElement && (el.isContentEditable ||
+    el.matches('textarea:enabled:not([readonly]), input:enabled:not([readonly]), iframe'))) return true;
+  if (el !== document.body) return false;
+  const search = document.querySelector('textarea[name="q"], input[name="q"], input[type="search"]');
+  if (!(search instanceof HTMLElement) || !search.getClientRects().length) return false;
+  search.focus();
+  return document.activeElement === search;
+});
+if (!ready) throw new Error("Tap a text field before typing");
+for (let i = 0; i < ${backspaces}; i++) await p.keyboard.press("Backspace");
+const text = ${JSON.stringify(text)};
+if (text) {
+  const expected = await p.evaluate((insert) => {
+    const field = document.activeElement;
+    if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return null;
+    if (field.selectionStart == null) return null;
+    return field.value.slice(0, field.selectionStart) + insert + field.value.slice(field.selectionEnd);
+  }, text);
+  await p.keyboard.type(text);
+  if (expected !== null && !(await p.evaluate(value => document.activeElement?.value === value, expected))) {
+    throw new Error("The field changed or limited your text. Check the page before continuing.");
+  }
+}
+return { ok: true, url: p.url(), title: await p.title() };
+`.trim();
+}
+
 export function buildTypeScript(text: string, submit: boolean): string {
   return `
 const p = await browser.getPage("main");

@@ -134,6 +134,15 @@ export const rpcContract = defineRpcContract({
         .strict(),
       z
         .object({
+          kind: z.literal("edit"),
+          threadId: idSchema,
+          sessionId: sessionIdSchema,
+          text: z.string().max(2000),
+          backspaces: z.number().int().min(0).max(2000),
+        })
+        .strict(),
+      z
+        .object({
           kind: z.literal("type"),
           threadId: idSchema,
           sessionId: sessionIdSchema,
