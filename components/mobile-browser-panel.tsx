@@ -1067,6 +1067,8 @@ export function MobileBrowserPanel({
               </label>
               <Input
                 value={urlInput}
+                onFocus={(e) => e.currentTarget.select()}
+                onClick={(e) => e.currentTarget.select()}
                 onChange={(e) => setUrlInput(e.target.value)}
                 placeholder="https://example.com"
                 inputMode="url"
@@ -1177,6 +1179,8 @@ export function MobileBrowserPanel({
           <Input
             data-mb-url="true"
             value={urlInput}
+            onFocus={(e) => e.currentTarget.select()}
+            onClick={(e) => e.currentTarget.select()}
             onChange={(e) => setUrlInput(e.target.value)}
             placeholder="Enter URL…"
             inputMode="url"

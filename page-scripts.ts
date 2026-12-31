@@ -178,14 +178,24 @@ if (!ready) throw new Error("Tap a text field before typing");
 for (let i = 0; i < ${backspaces}; i++) await p.keyboard.press("Backspace");
 const text = ${JSON.stringify(text)};
 if (text) {
-  const expected = await p.evaluate((insert) => {
+  const before = await p.evaluate(() => {
     const field = document.activeElement;
     if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return null;
-    if (field.selectionStart == null) return null;
-    return field.value.slice(0, field.selectionStart) + insert + field.value.slice(field.selectionEnd);
-  }, text);
+    return { value: field.value, start: field.selectionStart, end: field.selectionEnd };
+  });
   await p.keyboard.type(text);
-  if (expected !== null && !(await p.evaluate(value => document.activeElement?.value === value, expected))) {
+  if (before && !(await p.evaluate(({ value, start, end, insert }) => {
+    const after = document.activeElement?.value;
+    if (start != null && end != null) {
+      return after === value.slice(0, start) + insert + value.slice(end);
+    }
+    // Email inputs hide the caret. Removing a full insertion must restore the prior value.
+    if (after?.length !== value.length + insert.length) return false;
+    for (let i = after.indexOf(insert); i !== -1; i = after.indexOf(insert, i + 1)) {
+      if (after.slice(0, i) + after.slice(i + insert.length) === value) return true;
+    }
+    return false;
+  }, { ...before, insert: text }))) {
     throw new Error("The field changed or limited your text. Check the page before continuing.");
   }
 }
