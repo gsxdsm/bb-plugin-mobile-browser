@@ -1,3 +1,4 @@
+import { claimPinches } from "@/lib/pinch-guard";
 import { controlDrag, StagePointers } from "@/lib/stage-pointers";
 import { LiveInput, removeLast } from "@/lib/live-input";
 import {
@@ -285,6 +286,16 @@ export function MobileBrowserPanel({
   const imgRef = useRef<HTMLImageElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const viewportBoxRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    claimPinches(
+      window,
+      () => (stageRef.current ? viewportBoxRef.current : null),
+      controller.signal,
+    );
+    return () => controller.abort();
+  }, []);
   const pollBumpRef = useRef(0);
 
   const clampPan = useCallback(
